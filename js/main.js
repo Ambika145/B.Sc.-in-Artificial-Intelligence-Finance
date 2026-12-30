@@ -91,7 +91,9 @@
 
     function scrollFaculty(direction) {
       var amount = getScrollAmount();
-      var nextLeft = Math.round(track.scrollLeft / amount) * amount + direction * amount;
+      // Move by a full screen of faculty
+      var visible = Math.max(1, Math.round(track.clientWidth / amount));
+      var nextLeft = (Math.round(track.scrollLeft / amount) + direction * visible) * amount;
       track.scrollTo({ left: Math.max(0, nextLeft), behavior: 'smooth' });
     }
 
@@ -141,53 +143,66 @@
     var dotsContainer = document.getElementById('recognitionDots');
     if (!grid || !dotsContainer) return;
 
-    var cards = Array.prototype.slice.call(grid.querySelectorAll('.rec-card'));
+    var cards = Array.prototype.slice.call(grid.querySelectorAll('.recog-slide'));
+    if (!cards.length) return;
+    var perView = 0;
     var scrollTimer = null;
 
-    function updateDots(index) {
-      var dots = dotsContainer.querySelectorAll('.recognition-dot');
-      Array.prototype.forEach.call(dots, function (dot, i) {
-        var active = i === index;
-        dot.classList.toggle('active', active);
-        dot.setAttribute('aria-selected', active ? 'true' : 'false');
+    function step() {
+      return cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : grid.clientWidth;
+    }
+
+    function pageCount() {
+      return Math.ceil(cards.length / perView);
+    }
+
+    function updateDots(page) {
+      // With many pages (phones), show a window of 5 dots around the current one
+      var total = pageCount();
+      var size = total > 8 ? 5 : total;
+      var start = Math.max(0, Math.min(page - Math.floor(size / 2), total - size));
+      Array.prototype.forEach.call(dotsContainer.children, function (dot, i) {
+        dot.hidden = i < start || i >= start + size;
+        dot.classList.toggle('active', i === page);
+        dot.setAttribute('aria-selected', i === page ? 'true' : 'false');
       });
     }
 
-    function scrollToCard(index) {
-      var card = cards[index];
-      if (!card) return;
-      grid.scrollTo({ left: card.offsetLeft, behavior: 'smooth' });
-      updateDots(index);
+    function goToPage(page) {
+      // Clamp so the last page is always full of cards
+      var first = Math.min(page * perView, cards.length - perView);
+      grid.scrollTo({ left: first * step(), behavior: 'smooth' });
     }
 
-    function getNearestIndex() {
-      var left = grid.scrollLeft;
-      var nearest = 0;
-      var minDist = Infinity;
-      cards.forEach(function (card, i) {
-        var dist = Math.abs(card.offsetLeft - left);
-        if (dist < minDist) {
-          minDist = dist;
-          nearest = i;
-        }
-      });
-      return nearest;
+    function currentPage() {
+      if (grid.scrollLeft >= grid.scrollWidth - grid.clientWidth - 4) return pageCount() - 1;
+      return Math.floor((Math.round(grid.scrollLeft / step()) + perView / 2) / perView);
     }
 
-    dotsContainer.innerHTML = '';
-    cards.forEach(function (_, i) {
-      var dot = document.createElement('button');
-      dot.type = 'button';
-      dot.className = 'recognition-dot' + (i === 0 ? ' active' : '');
-      dot.setAttribute('aria-label', 'Go to recognition ' + (i + 1));
-      dot.addEventListener('click', function () { scrollToCard(i); });
-      dotsContainer.appendChild(dot);
-    });
+    function build() {
+      var visible = Math.max(1, Math.floor((grid.clientWidth + 1) / step()));
+      if (visible === perView) return;
+      perView = visible;
+      dotsContainer.innerHTML = '';
+      dotsContainer.hidden = pageCount() < 2;
+      for (var i = 0; i < pageCount(); i++) {
+        var dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'recognition-dot';
+        dot.setAttribute('role', 'tab');
+        dot.setAttribute('aria-label', 'Recognitions page ' + (i + 1));
+        dot.addEventListener('click', goToPage.bind(null, i));
+        dotsContainer.appendChild(dot);
+      }
+      updateDots(currentPage());
+    }
 
     grid.addEventListener('scroll', function () {
       clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(function () { updateDots(getNearestIndex()); }, 60);
+      scrollTimer = setTimeout(function () { updateDots(currentPage()); }, 60);
     }, { passive: true });
+    window.addEventListener('resize', build);
+    build();
   }
 
   function initTuitionTabs() {
@@ -204,7 +219,7 @@
         panel.classList.toggle('tuition-panel--eligibility', !isFees);
       }
       if (panelBg) {
-        panelBg.src = isFees ? 'assets/tuition-fees-bg.png?v=2' : 'assets/tuition-eligibility-bg.png?v=2';
+        panelBg.src = isFees ? 'assets/tuition-fees-bg.png?v=2' : 'assets/tuition-eligibility-graduate-bg.jpg';
       }
       Array.prototype.forEach.call(tabButtons, function (button) {
         var active = button.getAttribute('data-tab') === tabName;
